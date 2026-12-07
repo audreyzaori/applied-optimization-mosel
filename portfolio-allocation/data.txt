@@ -1,0 +1,15 @@
+! Synthetic instance: 12 candidate stocks, budget in billions of USD
+n: 12
+MaxBudget: 1500
+! Margin of safety of each stock (fraction)
+MOS: [0.18 0.22 0.14 -0.05 0.17 0.09 0.02 0.12 0.05 0.14 0.19 0.29]
+! Market capitalisation (billions of USD)
+MktCap: [150 2200 60 1200 60 2200 600 600 900 300 2200 300]
+! Share price (USD)
+Price: [20 480 60 210 12 48 60 320 48 700 35 35]
+! Expected growth (fraction)
+Growth: [0.06 0.41 0.35 0.17 0.32 0.12 0.2 0.01 0.37 0.32 0.32 -0.04]
+! From independent_set.mos: stocks in every maximum independent set of the
+! correlation graph (Core), and the pair that alternates between them (Alt)
+Core: [4 6 9]
+Alt: [7 11]

@@ -1,0 +1,60 @@
+model PortfolioAllocation
+  uses "mmxprs"
+
+  ! Allocate a fund across candidate stocks to maximise expected value,
+  ! with diversification and safety rules. Core and Alt come from the
+  ! independent-set heuristic: low-correlation stocks get a minimum stake.
+
+  parameters
+    DataFile = "data.txt"
+  end-parameters
+
+  declarations
+    n: integer
+  end-declarations
+
+  initializations from DataFile
+    n
+  end-initializations
+
+  I := 1..n
+
+  declarations
+    MaxBudget: integer                ! Fund size (billions of USD)
+    MOS: array(I) of real             ! Margin of safety
+    MktCap: array(I) of integer       ! Market cap (billions of USD)
+    Price: array(I) of real           ! Share price (USD)
+    Growth: array(I) of real          ! Expected growth
+    Core, Alt: set of integer         ! Independent-set stocks
+    x: array(I) of mpvar              ! Shares bought of stock i
+    y: array(I) of mpvar              ! 1 if stock i is bought
+  end-declarations
+
+  initializations from DataFile
+    MaxBudget MOS MktCap Price Growth Core Alt
+  end-initializations
+
+  forall(i in I) Price(i) := Price(i)/1E9   ! Price in billions per share
+
+  ! Expected value of the portfolio after growth
+  z := sum(i in I) x(i)*Price(i)*(1 + Growth(i))
+
+  sum(i in I) x(i)*Price(i) <= MaxBudget                       ! Budget
+  forall(i in I) Price(i)*x(i) <= 0.30*MaxBudget*y(i)          ! At most 30% in one stock
+  forall(i in I) Price(i)*x(i) <= 0.35*MktCap(i)               ! Own at most 35% of a company
+  sum(i in I) x(i)*MOS(i)*Price(i) >= 0.10*MaxBudget           ! Portfolio margin of safety >= 10%
+  forall(i in Core) Price(i)*x(i) >= 0.02*MaxBudget            ! >= 2% in each core low-correlation stock
+  forall(i in Alt) Price(i)*x(i) = 0.02*MaxBudget*y(i)         ! Exactly one of the alternates, at 2%
+  sum(i in Alt) y(i) = 1
+
+  forall(i in I) y(i) is_binary
+  forall(i in I) x(i) is_integer
+
+  maximise(z)
+
+  invested := sum(i in I) getsol(x(i))*Price(i)
+  writeln("Expected value: ", getobjval, " (invested ", invested, ")")
+  writeln("Expected return: ", 100*(getobjval/invested - 1), "%")
+  forall(i in I | getsol(x(i)) > 0.5)
+    writeln("Stock ", i, ": ", getsol(x(i)), " shares, ", getsol(x(i))*Price(i), " bn")
+end-model

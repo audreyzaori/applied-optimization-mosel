@@ -1,0 +1,133 @@
+model TabuCol
+  uses "mmsystem"
+
+  ! Runway assignment as graph colouring, solved with TabuCol
+  ! (Hertz & de Werra, 1987). Nodes are runway operations, an edge joins
+  ! two operations whose time windows overlap, and each colour is a runway.
+  ! A colouring with K colours and no conflicting edge is a feasible plan.
+
+  forward procedure ReadData
+  forward procedure Generate
+  forward function GetObjVal: integer
+  forward procedure UpdateCandidates
+
+  parameters
+    DataFile = "conflicts.txt"
+    K = 3                             ! Runways available (colours)
+    nbmax = 200                       ! Maximum iterations
+    rep = 5                           ! Neighbour moves sampled per iteration
+    T = 4                             ! Tabu tenure
+  end-parameters
+
+  declarations
+    delta: array(V: set of integer) of set of integer   ! Neighbours of each node
+    nbiter: integer
+  end-declarations
+
+  ReadData
+
+  declarations
+    S: array(1..K) of set of integer  ! Operations on each runway
+    a: array(V) of integer            ! Runway of each operation
+    f, fbest: integer                 ! Conflicting edges (current, best)
+    TABU: array(V,1..K) of integer    ! Iteration until which (node, runway) is tabu
+    Delta, MinDelta: integer
+    Cand: dynamic array(range) of integer   ! Nodes in a conflicting edge
+    ncand: integer
+    sstar, cstar: integer
+  end-declarations
+
+  Generate
+  UpdateCandidates
+  f := GetObjVal
+  fbest := f
+  nbiter := 0
+
+  while (f > 0 and nbiter <= nbmax) do
+    nbiter += 1
+    MinDelta := MAX_INT
+    forall(r in 1..rep) do
+      ! Random conflicting node s and a random different runway c
+      s := Cand(integer(round(random*ncand + 0.5)))
+      c := integer(round(random*(K-1) + 0.5))
+      if c >= a(s) then
+        c += 1
+      end-if
+      Delta := -getsize(delta(s)*S(a(s))) + getsize(delta(s)*S(c))
+      ! Accept non-tabu moves, or tabu moves that beat the best (aspiration)
+      if Delta < MinDelta and (TABU(s,c) < nbiter or f + Delta < fbest) then
+        MinDelta := Delta
+        sstar := s
+        cstar := c
+        if MinDelta < 0 then
+          break
+        end-if
+      end-if
+    end-do
+
+    if MinDelta < MAX_INT then
+      TABU(sstar, a(sstar)) := nbiter + T
+      f += MinDelta
+      S(cstar) += {sstar}
+      S(a(sstar)) -= {sstar}
+      a(sstar) := cstar
+      if f < fbest then
+        fbest := f
+        writeln("Iteration ", nbiter, ": ", f, " conflicts")
+      end-if
+      UpdateCandidates
+    end-if
+  end-do
+
+  if f > 0 then
+    writeln("No conflict-free assignment found with ", K, " runways")
+  else
+    writeln("Conflict-free assignment found in ", nbiter, " iterations")
+    forall(k in 1..K) writeln("Runway ", k, ": ", S(k))
+  end-if
+
+  procedure ReadData
+    declarations
+      i, j: integer
+    end-declarations
+    fopen(DataFile, F_INPUT)
+    while (not iseof) do
+      read(i)
+      read(j)
+      if i > 0 and j > 0 then
+        delta(i) += {j}
+        delta(j) += {i}
+      end-if
+    end-do
+    fclose(F_INPUT)
+  end-procedure
+
+  ! Random initial runway for every operation
+  procedure Generate
+    forall(i in V) do
+      k := integer(round(random*K + 0.5))
+      S(k) += {i}
+      a(i) := k
+    end-do
+  end-procedure
+
+  ! Number of edges whose two operations share a runway
+  function GetObjVal: integer
+    ObjVal := 0
+    forall(i,j in V | i < j and a(i) = a(j) and j in delta(i)) ObjVal += 1
+    returned := ObjVal
+  end-function
+
+  procedure UpdateCandidates
+    declarations
+      C: set of integer
+    end-declarations
+    forall(i,j in V | i < j and a(i) = a(j) and j in delta(i)) C += {i,j}
+    delcell(Cand)
+    ncand := 0
+    forall(i in C) do
+      ncand += 1
+      Cand(ncand) := i
+    end-do
+  end-procedure
+end-model

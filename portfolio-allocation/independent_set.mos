@@ -1,0 +1,102 @@
+model IndependentSet
+  uses "mmsystem"
+
+  ! Multi-start semi-greedy (GRASP construction) heuristic for the maximum
+  ! independent set of the stock correlation graph: the largest group of
+  ! stocks with no correlation edge between any two of them.
+
+  forward procedure Greedy
+  forward function RCL(alpha: real): integer
+  forward procedure ReadData
+
+  parameters
+    GraphFile = "graph.txt"
+    nbmax = 50                        ! Number of restarts
+    alpha = 0.1                       ! Greediness of the restricted candidate list
+  end-parameters
+
+  declarations
+    n: integer
+    V: set of integer
+    Free, S, BS: set of integer       ! Free nodes, current set, best set
+    fo, bfo: integer                  ! Current and best set size
+  end-declarations
+
+  fopen(GraphFile, F_INPUT)
+  read(n)
+  V := 1..n
+  bfo := 0
+
+  declarations
+    delta: array(V) of set of integer ! Neighbours of each node
+    g: array(V) of integer            ! Free neighbours of each free node
+  end-declarations
+
+  ReadData
+
+  forall(it in 1..nbmax) do
+    S := {}
+    Free := V
+    Greedy
+    if fo > bfo then
+      bfo := fo
+      BS := S
+    end-if
+  end-do
+
+  writeln("Largest independent set found: ", bfo)
+  writeln("Stocks: ", BS)
+
+  ! Start from a random node, then repeatedly add a node with few free
+  ! neighbours (chosen at random from the RCL) and remove its neighbours
+  procedure Greedy
+    declarations
+      start: integer
+    end-declarations
+    start := integer(round(random*n + 0.5))
+    S += {start}
+    Free -= {start}
+    Free -= delta(start)
+    fo := 1
+    while (Free <> {}) do
+      forall(i in Free) g(i) := getsize(delta(i)*Free)
+      start := RCL(alpha)
+      fo += 1
+      S += {start}
+      Free -= {start}
+      Free -= delta(start)
+    end-do
+  end-procedure
+
+  function RCL(alpha: real): integer
+    declarations
+      R: dynamic array(range) of integer
+      aux, gmin, gmax: integer
+      u: real
+    end-declarations
+    aux := 0
+    gmin := min(i in Free) g(i)
+    gmax := max(i in Free) g(i)
+    u := gmin + alpha*(gmax - gmin)
+    forall(i in Free | g(i) <= u) do
+      aux += 1
+      R(aux) := i
+    end-do
+    returned := R(integer(round(random*aux + 0.5)))
+  end-function
+
+  procedure ReadData
+    declarations
+      i, j: integer
+    end-declarations
+    while (not iseof) do
+      read(i)
+      read(j)
+      if i > 0 and j > 0 then
+        delta(i) += {j}
+        delta(j) += {i}
+      end-if
+    end-do
+    fclose(F_INPUT)
+  end-procedure
+end-model
