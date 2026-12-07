@@ -1,0 +1,77 @@
+model VRPExact
+  uses "mmxprs"
+
+  ! Capacitated vehicle routing, solved exactly as a MIP.
+  ! Two-index formulation with MTZ-style load constraints
+  ! (they enforce capacity and remove subtours at the same time).
+
+  parameters
+    DataFile = "data.txt"
+  end-parameters
+
+  declarations
+    n: integer                        ! Number of customers
+    K: integer                        ! Number of vehicles
+    Q: integer                        ! Vehicle capacity
+  end-declarations
+
+  initializations from DataFile
+    n K Q
+  end-initializations
+
+  N := 0..n                           ! Node 0 is the depot
+
+  declarations
+    c: array(N,N) of integer          ! Travel cost
+    d: array(N) of integer            ! Demand (d(0) = 0)
+    y: array(N,N) of mpvar            ! 1 if a vehicle drives from i to j
+    u: array(N) of mpvar              ! Load on the vehicle after visiting i
+    routes: array(1..K) of list of integer
+    succ: array(N) of integer
+  end-declarations
+
+  initializations from DataFile
+    c d
+  end-initializations
+
+  z := sum(i,j in N | i <> j) c(i,j)*y(i,j)
+
+  ! K vehicles leave and return to the depot
+  sum(j in N - {0}) y(0,j) = K
+  sum(j in N - {0}) y(j,0) = K
+
+  ! Every customer is entered and left exactly once
+  forall(i in N - {0}) sum(j in N | i <> j) y(i,j) = 1
+  forall(i in N - {0}) sum(j in N | i <> j) y(j,i) = 1
+
+  ! Load bounds and MTZ capacity / subtour constraints
+  forall(i in N - {0}) u(i) >= d(i)
+  forall(i in N - {0}) u(i) <= Q
+  forall(i,j in N - {0} | i <> j) u(i) - u(j) + Q*y(i,j) <= Q - d(j)
+
+  forall(i,j in N | i <> j) y(i,j) is_binary
+
+  minimise(z)
+
+  writeln("Total cost: ", getobjval)
+
+  ! Rebuild each route by following successors from the depot
+  forall(i in N) succ(i) := -1
+  forall(i,j in N | i <> j and getsol(y(i,j)) > 0.5 and i <> 0) succ(i) := j
+  k := 0
+  forall(j in N - {0} | getsol(y(0,j)) > 0.5) do
+    k += 1
+    node := j
+    while(node <> 0) do
+      routes(k) += [node]
+      node := succ(node)
+    end-do
+  end-do
+
+  forall(k2 in 1..K) do
+    load := sum(i in routes(k2)) d(i)
+    write("Route ", k2, " (load ", load, "): 0")
+    forall(i in routes(k2)) write(" -> ", i)
+    writeln(" -> 0")
+  end-do
+end-model

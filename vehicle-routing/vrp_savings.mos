@@ -1,0 +1,229 @@
+model VRPSavings
+  uses "mmsystem"
+
+  ! Clarke-Wright savings heuristic for the capacitated VRP.
+  ! Start with one route per customer, then merge route ends in order of
+  ! decreasing saving s(i,j) = c(i,0) + c(0,j) - c(i,j), while the merged
+  ! load fits in a vehicle.
+
+  parameters
+    DataFile = "data.txt"
+  end-parameters
+
+  declarations
+  N:set of integer
+  n:integer
+  end-declarations
+
+   initializations from DataFile
+   n
+  end-initializations
+
+  N:=0..n
+
+ declarations
+  c: array (N,N) of integer 
+  d: array (N) of integer
+  Q: integer                        ! Vehicle capacity
+  E, E2: set of integer
+
+  end-declarations
+
+   initializations from DataFile
+   c d Q
+  end-initializations
+
+  ! Number of customer pairs (edges)
+  cont:=0
+  forall(i,j in N+{0}|i<>j and i>j and i<>0 and j<>0) do
+    cont+=1
+  end-do
+
+  E:=1..cont
+  E2:=E
+  edges:=getsize(E)
+
+  declarations
+  sortsavings,s2: array (1..edges) of integer
+  nodos: dynamic array (range) of list of integer
+  end-declarations
+
+  cont:=0
+  forall(i,j in N|i<>j and i>j and i<>0 and j<>0) do
+  cont+=1
+    arista(i,j):=cont
+    arista(j,i):=cont
+    nodos(cont):=[i,j]
+  end-do
+
+  ! Savings of joining i and j in one route
+  cont:=0
+  forall(i,j in N|i<>j and i>j and i<>0 and j<>0) do
+  cont+=1
+    s(i,j):=c(i,0)+c(0,j)-c(i,j)
+    s(j,i):=s(i,j)
+    s2(cont):=s(i,j)
+  end-do
+
+  maxsavings:=max(i in E2)s2(i)
+
+  ! Sort edges by decreasing saving
+  ndx:=0
+  while(ndx<>edges) do
+    maxsavings:=max(i in E2)s2(i)
+    forall(i in E2) do
+      if s2(i)=maxsavings then
+        istar:=i
+        ndx+=1
+        sortsavings(ndx):=maxsavings
+        aristasavings(ndx):=istar
+        break
+      end-if
+    end-do
+    E2-={istar}
+  end-do
+
+  ! route(i): the route containing i; RUTAS(i): its set of customers;
+  ! camion(i): its load. Start with one route per customer.
+  declarations
+    route: array (1..n) of list of integer
+    RUTAS: dynamic array (range) of set of integer
+  end-declarations
+
+  forall(i in 1..n) route(i):=[i]
+  forall(i in 1..n) camion(i):=d(i)
+  forall(i in 1..n) costoinicial(i):=c(0,i)*2
+  costototalinicial:=sum(i in 1..n)costoinicial(i)
+
+  forall( i in 1..n)RUTAS(i):={i}
+
+  writeln
+  Flag:=false
+  mismaruta:=true
+
+  ! Merge routes when i and j are both route ends, on different routes,
+  ! and the merged load fits
+  forall(x in 1..edges) do
+    istar:=getfirst(nodos(aristasavings(x)))
+    jstar:=getlast(nodos(aristasavings(x)))
+    camion2(istar):=camion(istar)
+    camion2(jstar):=camion(jstar)
+    if RUTAS(istar)<>RUTAS(jstar) then
+      mismaruta:=false
+    else
+      mismaruta:=true
+    end-if
+    if (camion(istar)+camion2(jstar)<=Q and camion(jstar)+camion2(istar)<=Q)then
+      Flag:=true
+    else
+      Flag:=false
+    end-if
+    firstistar:=getfirst(route(istar))
+    lastistar:=getlast(route(istar))
+    firstjstar:=getfirst(route(jstar))
+    lastjstar:=getlast(route(jstar))
+    
+    if ((firstistar=istar or lastistar=istar)and(firstjstar=jstar or lastjstar=jstar) and mismaruta=false and Flag=true) then
+      if (firstistar=istar) then 
+        if firstjstar=jstar then 
+         RUTAS(istar)+={jstar}
+         RUTAS(jstar)+={istar}
+         RUTAS(istar)+=RUTAS(jstar)
+         RUTAS(jstar):=RUTAS(istar)
+         forall(r in RUTAS(istar)) RUTAS(r):=RUTAS(istar)
+         reverse(route(jstar))
+         route(jstar)+=route(istar)
+          forall(r in RUTAS(istar)) route(r):=route(jstar)
+          camion(istar)+=camion2(jstar)
+          camion(jstar)+=camion2(istar)
+          forall(r in RUTAS(jstar)) camion(r):=camion(istar)
+        elif lastjstar=jstar then 
+          route(jstar)+=route(istar)
+          route(istar):=route(jstar)
+          RUTAS(istar)+={jstar}
+          RUTAS(jstar)+={istar}
+          RUTAS(istar)+=RUTAS(jstar)
+          RUTAS(jstar):=RUTAS(istar)
+          forall(r in RUTAS(istar)) RUTAS(r):=RUTAS(istar)
+          camion(istar)+=camion2(jstar)
+          camion(jstar)+=camion2(istar)
+          forall(r in RUTAS(jstar)) camion(r):=camion(istar)
+          forall(r in RUTAS(istar)) route(r):=route(istar)
+        end-if
+      elif (lastistar=istar)then
+        if (firstjstar=jstar) then
+          reverse(route(istar))
+          reverse(route(jstar))
+          route(jstar)+=route(istar)
+          route(istar):=route(jstar)
+          RUTAS(istar)+={jstar}
+          RUTAS(jstar)+={istar}
+          RUTAS(istar)+=RUTAS(jstar)
+          RUTAS(jstar):=RUTAS(istar)
+          forall(r in RUTAS(istar)) RUTAS(r):=RUTAS(istar)
+          camion(istar)+=camion2(jstar)
+          camion(jstar)+=camion2(istar)
+          forall(r in RUTAS(jstar)) camion(r):=camion(istar)
+          forall(r in RUTAS(jstar)) route(r):=route(istar)
+        elif lastjstar=jstar then
+          reverse(route(jstar))
+          route(istar)+=route(jstar)
+          route(jstar):=route(istar)
+          RUTAS(istar)+={jstar}
+          RUTAS(jstar)+={istar}
+          RUTAS(istar)+=RUTAS(jstar)
+          RUTAS(jstar):=RUTAS(istar)
+          forall(r in RUTAS(istar)) RUTAS(r):=RUTAS(istar)
+          camion(istar)+=camion2(jstar)
+          camion(jstar)+=camion2(istar)
+          forall(r in RUTAS(jstar)) camion(r):=camion(istar)
+          forall(r in RUTAS(istar)) route(r):=route(istar)
+        end-if
+      end-if
+    end-if
+end-do
+  
+  
+  ! Print each route once
+  declarations
+  NEWROUTE,V:set of integer
+  end-declarations
+  
+  V:=1..n
+  NEWROUTE:={}
+  cont:=0
+  costoderutatotal:=0
+  
+  forall(i in V) do
+  costoruta:=0
+  demanda:=0
+    if i not in NEWROUTE then
+      cont+=1
+      writeln("Route ",cont)
+      istar:=i
+        write(0)
+        pred:=0
+        while (route(i)<>[]) do
+          write("->",getlast(route(i)))
+          last:=getlast(route(i))
+          route(i)-=[last]
+          NEWROUTE+={last}
+          costoruta+=c(pred,last)
+          pred:=last
+          demanda+=d(last)
+        end-do
+        write("->",0)
+        costoruta+=c(pred,0)
+        writeln
+        writeln("Route cost: ",costoruta)
+        writeln("Route load: ", demanda)
+        costoderutatotal+=costoruta
+        writeln
+      end-if
+  end-do
+  
+  writeln("Total cost: ",costoderutatotal)
+  writeln("Cost with one route per customer: ",costototalinicial)
+  writeln("Savings: ",costototalinicial-costoderutatotal)
+  
+end-model
