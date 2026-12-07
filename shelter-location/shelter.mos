@@ -1,0 +1,62 @@
+model Shelter
+  uses "mmxprs"
+
+  ! Where to build a shelter on a grid so that the daily trips to fetch
+  ! water, firewood and food are as short as possible.
+  ! Each resource has several possible sources; exactly one is used.
+
+  declarations
+    R = 1..3                          ! Resources: 1 water, 2 firewood, 3 food
+    K = 1..3                          ! Candidate sources per resource
+    names: array(R) of string
+    coordx: array(K,R) of integer     ! x-coordinate of source k of resource r
+    coordy: array(K,R) of integer     ! y-coordinate of source k of resource r
+    f: array(R) of integer            ! Trips per day to fetch resource r
+    Q = 100                           ! Big-M (larger than any grid distance)
+
+    a: array(R) of mpvar              ! Round-trip distance to the source used for r
+    d: array(K,R) of mpvar            ! Manhattan distance from shelter to source k of r
+    h: array(K,R) of mpvar            ! Horizontal component |x - coordx|
+    v: array(K,R) of mpvar            ! Vertical component |y - coordy|
+    s: array(K,R) of mpvar            ! 1 if source k is used for resource r
+    x, y: mpvar                       ! Shelter coordinates
+  end-declarations
+
+  names :: ["water", "firewood", "food"]
+
+  initializations from "data.txt"
+    coordx coordy f
+  end-initializations
+
+  ! Total walking per day: trips x round-trip distance
+  z := sum(r in R) f(r)*a(r)
+
+  ! Linearised absolute values
+  forall(k in K, r in R) do
+    h(k,r) >= x - coordx(k,r)
+    h(k,r) >= coordx(k,r) - x
+    v(k,r) >= y - coordy(k,r)
+    v(k,r) >= coordy(k,r) - y
+    d(k,r) = h(k,r) + v(k,r)
+  end-do
+
+  ! Use exactly one source per resource
+  forall(r in R) sum(k in K) s(k,r) = 1
+
+  ! a(r) equals the round trip to the chosen source; big-M relaxes the others
+  forall(k in K, r in R) do
+    a(r) >= 2*(d(k,r) - Q*(1 - s(k,r)))
+    a(r) <= 2*(d(k,r) + Q*(1 - s(k,r)))
+  end-do
+
+  forall(k in K, r in R) s(k,r) is_binary
+  x is_integer
+  y is_integer
+
+  minimise(z)
+
+  writeln("Daily walking distance: ", getobjval)
+  writeln("Shelter location: (", getsol(x), ",", getsol(y), ")")
+  forall(r in R, k in K | getsol(s(k,r)) > 0.5)
+    writeln("Use ", names(r), " at (", coordx(k,r), ",", coordy(k,r), ")")
+end-model

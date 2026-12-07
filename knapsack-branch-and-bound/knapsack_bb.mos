@@ -1,0 +1,162 @@
+model KnapsackBranchAndBound
+  uses "mmxprs", "mmsystem"
+
+  ! 0/1 knapsack solved with a hand-written branch-and-bound.
+  ! Xpress only solves the LP relaxation at each node; branching,
+  ! bounding, pruning and the search tree are coded here.
+
+  parameters
+    epsilon = 1E-6
+    DataFile = "knapsack.txt"
+  end-parameters
+
+  declarations
+    n: integer                        ! Number of items
+  end-declarations
+
+  initializations from DataFile
+    n
+  end-initializations
+
+  declarations
+    I = 1..n
+    p: array(I) of real               ! Profit of item i
+    w: array(I) of real               ! Weight of item i
+    c: real                           ! Knapsack capacity
+    x: array(I) of mpvar              ! Fraction of item i taken (LP relaxation)
+    lb, ub: array(I) of real          ! Current bounds on x(i) at a node
+    LB, UB: array(I) of linctr        ! Bound constraints, rewritten at each node
+    Tree: array(range) of record      ! Search tree: one entry per node
+      NodeNumber: integer             ! Order in which the node was solved
+      Predecesor: integer             ! Parent node
+      VariableIndex: integer          ! Variable branched on
+      BoundType: string               ! "Upper" or "Lower"
+      Bound: real                     ! New bound value
+    end-record
+    L: list of integer                ! Open nodes (depth-first stack)
+    xopt: array(I) of real            ! Best integer solution found
+    optval: real                      ! Its objective value
+  end-declarations
+
+  initializations from DataFile
+    p w c
+  end-initializations
+
+  z := sum(i in I) p(i)*x(i)
+  sum(i in I) w(i)*x(i) <= c
+
+  forall(i in I) do
+    lb(i) := 0
+    ub(i) := 1
+    LB(i) := x(i) >= lb(i)
+    UB(i) := x(i) <= ub(i)
+  end-do
+
+  IncumbentValue := 0.0
+  NodeNumber := 0
+  NodeCount := 0
+  Tree(0).NodeNumber := 0
+  L := [0]
+
+  writeln("  Node     Upper Bound         Branch/Prune            Value  ")
+  writeln("-------- --------------- -------------------------- -----------")
+
+  while(getsize(L) > 0) do
+    ! Rebuild the bounds of the current node by walking up to the root
+    forall(j in I) do
+      lb(j) := 0
+      ub(j) := 1
+    end-do
+
+    write(strfmt(NodeNumber,8), " ")
+    NodeIndex := getlast(L)
+    Node := NodeIndex
+    while(Node <> 0) do
+      variable := Tree(Node).VariableIndex
+      bound := Tree(Node).Bound
+      if Tree(Node).BoundType = "Upper" and ub(variable) >= bound then
+        ub(variable) := bound
+      end-if
+      if Tree(Node).BoundType = "Lower" and lb(variable) <= bound then
+        lb(variable) := bound
+      end-if
+      Node := Tree(Node).Predecesor
+    end-do
+
+    cuttail(L,1)
+    forall(i in I) do
+      LB(i) := x(i) >= lb(i)
+      UB(i) := x(i) <= ub(i)
+    end-do
+
+    if NodeNumber <> 0 then
+      Tree(NodeIndex).NodeNumber := NodeNumber
+    end-if
+
+    ! Solve the LP relaxation of this node
+    maximize(z)
+    UpperBound := getobjval
+
+    if getprobstat = XPRS_INF then
+      write(strfmt(" ",16), strfmt("Pruned by infeasibility",-26), " ")
+    else
+      write(strfmt(UpperBound,15,4), " ")
+      integersol := true
+      forall(i in I) xvalue(i) := getsol(x(i))
+      forall(i in I) do
+        if abs(xvalue(i) - round(xvalue(i))) > epsilon then
+          integersol := false
+          break
+        end-if
+      end-do
+
+      if not integersol then
+        if UpperBound > IncumbentValue then
+          ! Branch on the fractional variable closest to an integer
+          minval := 1.0
+          forall(j in I) do
+            gap := abs(round(xvalue(j)) - xvalue(j))
+            if gap > epsilon and gap < minval then
+              minval := gap
+              branchvar := j
+            end-if
+          end-do
+
+          write(strfmt("Branch on x(" + textfmt(branchvar,0) + ")", -26), " ")
+          write(strfmt(xvalue(branchvar), 11))
+          NodeCount := NodeCount + 1
+          Tree(NodeCount).Predecesor := NodeIndex
+          Tree(NodeCount).VariableIndex := branchvar
+          Tree(NodeCount).BoundType := "Upper"
+          Tree(NodeCount).Bound := floor(xvalue(branchvar))
+          NodeCount := NodeCount + 1
+          Tree(NodeCount).Predecesor := NodeIndex
+          Tree(NodeCount).VariableIndex := branchvar
+          Tree(NodeCount).BoundType := "Lower"
+          Tree(NodeCount).Bound := ceil(xvalue(branchvar))
+          L += [NodeCount]
+          L += [NodeCount - 1]
+        else
+          write(strfmt("Pruned by bounding",-26), " ")
+        end-if
+      else
+        if UpperBound > IncumbentValue then
+          IncumbentValue := UpperBound
+          write(strfmt("Pruned by optimality",-26), " ")
+          optval := UpperBound
+          forall(j in I) xopt(j) := getsol(x(j))
+        else
+          write(strfmt("Pruned by bounding",-26), " ")
+        end-if
+      end-if
+    end-if
+
+    writeln
+    NodeNumber += 1
+  end-do
+
+  writeln
+  writeln("Optimal solution:")
+  writeln("z = ", optval)
+  forall(j in I | xopt(j) > 0.5) writeln("x(", j, ") = 1")
+end-model

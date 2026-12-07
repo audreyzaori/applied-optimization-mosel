@@ -1,0 +1,10 @@
+! Synthetic instance: 7 symphonies (rows) x 9 musicians (columns)
+A: [1 1 0 1 1 0 0 0 1
+    0 1 0 1 1 1 1 0 1
+    0 0 1 0 1 1 1 0 1
+    1 0 0 1 0 0 1 0 0
+    0 0 1 0 1 1 0 1 0
+    1 0 0 0 0 1 0 0 0
+    0 0 0 0 0 1 0 0 0]
+! Rate per slot for each musician
+c: [2 2 3 2 3 2 1 2 2]

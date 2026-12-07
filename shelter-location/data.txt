@@ -1,0 +1,10 @@
+! Synthetic instance on a 10 x 10 grid.
+! Rows: candidate source k, columns: resource r (water, firewood, food)
+coordx: [6 3 7
+         1 2 9
+         2 6 10]
+coordy: [1 9 4
+         1 2 7
+         7 2 4]
+! Trips per day: water, firewood, food
+f: [3 2 1]
